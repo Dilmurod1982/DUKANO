@@ -19,7 +19,7 @@ const EMPTY = { name: "", number: "", date: "" };
 export default function Batches() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { user } = useAuthStore();
+  const { user, role } = useAuthStore();
   const { logCreate, logError } = useLogger();
 
   const [batches, setBatches] = useState([]);
@@ -31,6 +31,9 @@ export default function Batches() {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState("");
+
+  // «Новая партия» доступна superadmin и storekeeper, но не admin
+  const canCreateBatch = role === "superadmin" || role === "storekeeper";
 
   const load = async () => {
     setLoading(true);
@@ -106,12 +109,14 @@ export default function Batches() {
           <h2 className="text-2xl font-bold">{t("batches")}</h2>
           <p className="text-sm text-gray-500">{t("batchesHint")}</p>
         </div>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="btn-primary inline-flex items-center"
-        >
-          + {t("newBatch")}
-        </button>
+        {canCreateBatch && (
+          <button
+            onClick={() => setModalOpen(true)}
+            className="btn-primary inline-flex items-center"
+          >
+            + {t("newBatch")}
+          </button>
+        )}
       </div>
 
       <Card>
@@ -184,8 +189,7 @@ export default function Batches() {
         )}
       </Card>
 
-      {/* Модалка «Новая партия» */}
-      {modalOpen && (
+      {modalOpen && canCreateBatch && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white dark:bg-gray-900 rounded-card w-full max-w-md p-5">
             <div className="flex items-center justify-between mb-4">

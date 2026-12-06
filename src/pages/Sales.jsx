@@ -50,9 +50,47 @@ function Accordion({ title, icon, defaultOpen = false, children, badge }) {
   );
 }
 
+// Пропорциональное распределение скидки по строкам корзины
+function allocateDiscount(cart, discountAmountTotal) {
+  const base = cart.map((x) => ({
+    ...x,
+    lineTotal: Number(x.qty) * Number(x.salePrice),
+  }));
+  const baseSum = base.reduce((s, x) => s + x.lineTotal, 0);
+
+  if (baseSum <= 0 || discountAmountTotal <= 0) {
+    return base.map((x) => ({
+      ...x,
+      discountAmount: 0,
+      discountedTotal: x.lineTotal,
+      discountedUnitPrice: Number(x.salePrice),
+    }));
+  }
+
+  const safeDiscount = Math.min(discountAmountTotal, baseSum);
+
+  let assigned = 0;
+  return base.map((x, idx) => {
+    const isLast = idx === base.length - 1;
+    const share = isLast
+      ? safeDiscount - assigned
+      : (safeDiscount * x.lineTotal) / baseSum;
+    assigned += share;
+    const lineDiscount = Math.round(share * 100) / 100;
+    const discountedTotal = Math.max(0, x.lineTotal - lineDiscount);
+    const discountedUnitPrice = x.qty > 0 ? discountedTotal / Number(x.qty) : 0;
+    return {
+      ...x,
+      discountAmount: lineDiscount,
+      discountedTotal,
+      discountedUnitPrice,
+    };
+  });
+}
+
 export default function Sales() {
   const { t } = useTranslation();
-  const { user } = useAuthStore();
+  const { user, role } = useAuthStore();
   const { logCreate, logError } = useLogger();
 
   const [loading, setLoading] = useState(true);
@@ -74,6 +112,12 @@ export default function Sales() {
   const [searching, setSearching] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const searchWrapperRef = useRef(null);
+
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const [discountMode, setDiscountMode] = useState(""); // '' | 'total' | 'amount' | 'percent'
+  const [discountTotalInput, setDiscountTotalInput] = useState("");
+  const [discountAmountInput, setDiscountAmountInput] = useState("");
+  const [discountPercentInput, setDiscountPercentInput] = useState("");
 
   const [closeModal, setCloseModal] = useState(false);
   const [salesList, setSalesList] = useState([]);
@@ -200,6 +244,7 @@ export default function Sales() {
           name: item.name,
           unit: item.unit,
           salePrice: Number(item.salePrice) || 0,
+          purchasePrice: Number(item.purchasePrice) || 0,
           qty: 1,
           maxQty: remaining,
         },
@@ -341,30 +386,99 @@ export default function Sales() {
   );
   const cartQty = useMemo(() => cart.reduce((s, x) => s + x.qty, 0), [cart]);
 
+  // ==== Discount ====
+  const discountAmount = useMemo(() => {
+    if (discountMode === "total") {
+      const total = parseNumberInput(discountTotalInput);
+      if (isNaN(total)) return 0;
+      const clamped = Math.min(Math.max(total, 0), cartTotal);
+      return cartTotal - clamped;
+    }
+    if (discountMode === "amount") {
+      const amt = parseNumberInput(discountAmountInput);
+      if (isNaN(amt)) return 0;
+      return Math.min(Math.max(amt, 0), cartTotal);
+    }
+    if (discountMode === "percent") {
+      const p = parseNumberInput(discountPercentInput);
+      if (isNaN(p)) return 0;
+      const clamped = Math.min(Math.max(p, 0), 100);
+      return (cartTotal * clamped) / 100;
+    }
+    return 0;
+  }, [
+    discountMode,
+    discountTotalInput,
+    discountAmountInput,
+    discountPercentInput,
+    cartTotal,
+  ]);
+
+  const finalTotal = Math.max(0, cartTotal - discountAmount);
+  const discountPercent =
+    cartTotal > 0 ? (discountAmount / cartTotal) * 100 : 0;
+
+  const cartWithDiscount = useMemo(
+    () => allocateDiscount(cart, discountAmount),
+    [cart, discountAmount]
+  );
+
+  const handleSelectDiscountMode = (mode) => {
+    setDiscountMode(mode);
+    if (mode !== "total") setDiscountTotalInput("");
+    if (mode !== "amount") setDiscountAmountInput("");
+    if (mode !== "percent") setDiscountPercentInput("");
+  };
+
+  const resetDiscount = () => {
+    setDiscountMode("");
+    setDiscountTotalInput("");
+    setDiscountAmountInput("");
+    setDiscountPercentInput("");
+  };
+
+  // ==== Checkout ====
   const handleCheckout = async () => {
     if (cart.length === 0) return;
     if (!shift) return;
     setErr("");
     setBusy(true);
     try {
-      const items = cart.map((x) => ({
-        batchItemId: x.batchItemId,
-        barcode: x.barcode,
-        name: x.name,
-        unit: x.unit,
-        qty: x.qty,
-        salePrice: x.salePrice,
-        total: x.qty * x.salePrice,
-      }));
-      const totalAmount = items.reduce((s, x) => s + x.total, 0);
+      const items = cartWithDiscount.map((x) => {
+        const qty = Number(x.qty) || 0;
+        const purchasePrice = Number(x.purchasePrice) || 0;
+        const cost = qty * purchasePrice;
+        return {
+          batchItemId: x.batchItemId,
+          barcode: x.barcode,
+          name: x.name,
+          unit: x.unit,
+          qty,
+          salePrice: x.salePrice,
+          purchasePrice,
+          total: x.lineTotal,
+          discountAmount: Math.round(x.discountAmount * 100) / 100,
+          discountedUnitPrice: Math.round(x.discountedUnitPrice * 100) / 100,
+          discountedTotal: Math.round(x.discountedTotal * 100) / 100,
+          cost: Math.round(cost * 100) / 100,
+        };
+      });
+      const totalBeforeDiscount = items.reduce((s, x) => s + x.total, 0);
+      const finalAmount = items.reduce((s, x) => s + x.discountedTotal, 0);
       const totalQty = items.reduce((s, x) => s + x.qty, 0);
+      const totalCost = items.reduce((s, x) => s + (Number(x.cost) || 0), 0);
 
       const saleRef = await addDoc(collection(db, "sales"), {
         shiftId: shift.id,
         sellerEmail: user.email,
         items,
-        totalAmount,
+        totalBeforeDiscount,
+        discountAmount: Math.round(discountAmount * 100) / 100,
+        discountPercent: Math.round(discountPercent * 100) / 100,
+        totalAmount: Math.round(finalAmount * 100) / 100,
         totalQty,
+        totalCost: Math.round(totalCost * 100) / 100,
+        profit: Math.round((finalAmount - totalCost) * 100) / 100,
         createdAt: serverTimestamp(),
         createdAtIso: new Date().toISOString(),
       });
@@ -394,7 +508,10 @@ export default function Sales() {
           unit: it.unit,
           qty: it.qty,
           salePrice: it.salePrice,
-          total: it.total,
+          purchasePrice: it.purchasePrice,
+          total: it.discountedTotal,
+          cost: it.cost,
+          discountAmount: it.discountAmount,
           actorEmail: user.email,
           createdAt: new Date().toISOString(),
         });
@@ -404,21 +521,33 @@ export default function Sales() {
       const shiftSnap = await getDoc(shiftRef);
       const sd = shiftSnap.data() || {};
       await updateDoc(shiftRef, {
-        totalSales: (Number(sd.totalSales) || 0) + totalAmount,
+        totalSales: (Number(sd.totalSales) || 0) + finalAmount,
         totalQty: (Number(sd.totalQty) || 0) + totalQty,
         salesCount: (Number(sd.salesCount) || 0) + 1,
       });
 
       await logCreate(
         "transactions",
-        `Продажа на ${formatNumberDisplay(totalAmount)} (${totalQty} ед., чек ${
-          saleRef.id
-        })`,
+        `Продажа на ${formatNumberDisplay(
+          finalAmount
+        )} (скидка ${formatNumberDisplay(
+          discountAmount
+        )}, ${totalQty} ед., чек ${saleRef.id})`,
         saleRef.id,
-        { shiftId: shift.id, totalAmount, totalQty, items }
+        {
+          shiftId: shift.id,
+          totalBeforeDiscount,
+          discountAmount,
+          discountPercent,
+          finalAmount,
+          totalQty,
+          totalCost,
+          items,
+        }
       );
 
       setCart([]);
+      resetDiscount();
       const shiftSnap2 = await getDoc(shiftRef);
       if (shiftSnap2.exists()) {
         setShift({ id: shiftSnap2.id, ...shiftSnap2.data() });
@@ -431,6 +560,7 @@ export default function Sales() {
     }
   };
 
+  // ==== Close shift ====
   const openCloseModal = async () => {
     setCloseModal(true);
     try {
@@ -467,6 +597,7 @@ export default function Sales() {
       );
       setShift(null);
       setCart([]);
+      resetDiscount();
       setCloseModal(false);
     } catch (e) {
       setErr(e.message);
@@ -477,6 +608,11 @@ export default function Sales() {
   };
 
   if (loading) return <p className="text-gray-500 text-sm">...</p>;
+
+  // Админу продажи недоступны
+  if (role === "admin") {
+    return <p className="text-red-500 text-sm">Доступ запрещён</p>;
+  }
 
   if (!shift) {
     return (
@@ -651,6 +787,7 @@ export default function Sales() {
         </div>
       </Accordion>
 
+      {/* Корзина */}
       <Card>
         <h3 className="font-semibold mb-3">
           {t("cart")}{" "}
@@ -738,11 +875,153 @@ export default function Sales() {
           </div>
         )}
 
+        {/* Скидка */}
+        <div className="mt-4 border border-gray-200 dark:border-gray-800 rounded-lg">
+          <button
+            type="button"
+            onClick={() => setDiscountOpen((v) => !v)}
+            className="w-full flex items-center justify-between px-3 py-2 text-left"
+          >
+            <span className="text-sm font-semibold flex items-center gap-2">
+              🏷️ {t("discount")}
+              {discountAmount > 0 && (
+                <span className="text-xs text-green-600 font-normal">
+                  −{formatNumberDisplay(discountAmount)} (
+                  {formatNumberDisplay(discountPercent)}%)
+                </span>
+              )}
+            </span>
+            <span className="text-gray-500">{discountOpen ? "▾" : "▸"}</span>
+          </button>
+
+          {discountOpen && (
+            <div className="px-3 pb-3 space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-xs mb-1">
+                    {t("discountTotal")}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={discountTotalInput}
+                    onChange={(e) => {
+                      handleSelectDiscountMode("total");
+                      setDiscountTotalInput(formatNumberInput(e.target.value));
+                    }}
+                    onFocus={() => handleSelectDiscountMode("total")}
+                    disabled={discountMode !== "" && discountMode !== "total"}
+                    placeholder={formatNumberDisplay(cartTotal)}
+                    className="input-field disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs mb-1">
+                    {t("discountAmount")}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={discountAmountInput}
+                    onChange={(e) => {
+                      handleSelectDiscountMode("amount");
+                      setDiscountAmountInput(formatNumberInput(e.target.value));
+                    }}
+                    onFocus={() => handleSelectDiscountMode("amount")}
+                    disabled={discountMode !== "" && discountMode !== "amount"}
+                    placeholder="0"
+                    className="input-field disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs mb-1">
+                    {t("discountPercent")}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={discountPercentInput}
+                    onChange={(e) => {
+                      handleSelectDiscountMode("percent");
+                      setDiscountPercentInput(
+                        e.target.value.replace(/[^\d.,]/g, "")
+                      );
+                    }}
+                    onFocus={() => handleSelectDiscountMode("percent")}
+                    disabled={discountMode !== "" && discountMode !== "percent"}
+                    placeholder="0"
+                    className="input-field disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-sm pt-1">
+                <button
+                  type="button"
+                  onClick={resetDiscount}
+                  disabled={!discountMode}
+                  className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-700 disabled:opacity-40"
+                >
+                  {t("clear")}
+                </button>
+                <div className="text-right space-y-0.5">
+                  <div className="text-xs text-gray-500">
+                    {t("totalBeforeDiscount")}: {formatNumberDisplay(cartTotal)}
+                  </div>
+                  {discountAmount > 0 && (
+                    <div className="text-xs text-red-500">
+                      {t("discountAmountShort")}: −
+                      {formatNumberDisplay(discountAmount)}
+                    </div>
+                  )}
+                  <div className="text-base font-bold text-green-600">
+                    {t("toPay")}: {formatNumberDisplay(finalTotal)}
+                  </div>
+                </div>
+              </div>
+
+              {discountAmount > 0 && cartWithDiscount.length > 0 && (
+                <div className="mt-2 border-t border-gray-200 dark:border-gray-800 pt-2">
+                  <p className="text-xs text-gray-500 mb-1">
+                    {t("discountPerItem")}
+                  </p>
+                  <ul className="space-y-1">
+                    {cartWithDiscount.map((x, i) => (
+                      <li
+                        key={i}
+                        className="text-xs flex justify-between gap-2"
+                      >
+                        <span className="truncate">
+                          {x.name} × {x.qty}
+                        </span>
+                        <span className="text-gray-500 whitespace-nowrap">
+                          {formatNumberDisplay(x.lineTotal)} →{" "}
+                          <b className="text-gray-900 dark:text-gray-100">
+                            {formatNumberDisplay(x.discountedTotal)}
+                          </b>{" "}
+                          <span className="text-red-500">
+                            (−{formatNumberDisplay(x.discountAmount)})
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {err && <p className="text-red-500 text-sm mt-2">{err}</p>}
 
         <div className="flex gap-2 mt-4">
           <button
-            onClick={() => setCart([])}
+            onClick={() => {
+              setCart([]);
+              resetDiscount();
+            }}
             disabled={cart.length === 0 || busy}
             className="flex-1 px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-700 disabled:opacity-50"
           >
@@ -755,7 +1034,7 @@ export default function Sales() {
           >
             {busy
               ? "..."
-              : `${t("checkout")} · ${formatNumberDisplay(cartTotal)}`}
+              : `${t("checkout")} · ${formatNumberDisplay(finalTotal)}`}
           </button>
         </div>
       </Card>

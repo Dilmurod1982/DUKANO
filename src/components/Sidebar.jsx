@@ -29,94 +29,60 @@ export default function Sidebar() {
   const canSeeAudit = isSuper || isAdmin;
   const canSeeCategories = isSuper || isAdmin || isStorekeeper;
   const canSeeStockIn = isSuper || isAdmin || isStorekeeper;
-  const canSeeSales = isSuper || isAdmin || isSeller;
+  const canSeeSales = isSuper || isSeller; // админ больше не видит «Продажи»
+  const canSeeStats = isSuper || isAdmin;
 
   const items = [
-    // общий дашборд
     { to: "/", label: t("dashboard"), icon: "📊", end: true, show: true },
-
-    // товары и движения — видны всем
     { to: "/products", label: t("products"), icon: "📦", show: true },
     { to: "/transactions", label: t("transactions"), icon: "🔄", show: true },
 
-    // категории — super / admin / storekeeper
     {
       to: "/categories",
       label: t("categories"),
       icon: "🏷️",
       show: canSeeCategories,
     },
-
-    // приход товаров — super / admin / storekeeper
     {
       to: "/stock-in",
       label: t("stockIn"),
       icon: "📥",
       show: canSeeStockIn,
     },
-
-    // продажи — super / admin / seller
     {
       to: "/sales",
       label: t("sales"),
       icon: "🛒",
-      show: canSeeSales,
+      show: canSeeSales, // у админа скрыто
     },
-
-    // пользователи — super / admin
+    {
+      to: "/stats",
+      label: t("stats"),
+      icon: "📈",
+      show: canSeeStats,
+    },
     {
       to: "/users",
       label: t("users"),
       icon: "👥",
       show: canManageUsers,
     },
-
-    // управление админами — только super
     {
       to: "/admins",
       label: t("adminManagement"),
       icon: "👤",
       show: isSuper,
     },
-
-    // журнал — super / admin
     {
       to: "/audit-logs",
       label: t("auditLogs"),
       icon: "📝",
       show: canSeeAudit,
     },
-
-    {
-      to: "/stats",
-      label: t("stats"),
-      icon: "📈",
-      show: isSuper || isAdmin,
-    },
-
-    {
-      to: "/stats/sales",
-      label: t("statsSales"),
-      icon: "💰",
-      show: isSuper || isAdmin,
-    },
-    {
-      to: "/stats/products",
-      label: t("statsProducts"),
-      icon: "📦",
-      show: isSuper || isAdmin,
-    },
-    {
-      to: "/stats/problems",
-      label: t("statsProblems"),
-      icon: "🤖",
-      show: isSuper || isAdmin,
-    },
   ].filter((i) => i.show);
 
   return (
     <>
-      {/* Оверлей для мобильных */}
       <div
         onClick={closeSidebar}
         className={`fixed inset-0 bg-black/40 z-30 md:hidden transition-opacity ${
@@ -136,7 +102,6 @@ export default function Sidebar() {
           w-64
         `}
       >
-        {/* Шапка */}
         <div className="h-16 flex items-center px-3 border-b border-gray-200 dark:border-gray-800">
           <span
             className={`text-xl font-bold text-primary-600 transition-opacity ${
@@ -146,7 +111,6 @@ export default function Sidebar() {
             DUKANO
           </span>
 
-          {/* Свернуть (десктоп) */}
           <button
             onClick={toggleCollapse}
             className="ml-auto hidden md:inline text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
@@ -155,7 +119,6 @@ export default function Sidebar() {
             {sidebarCollapsed ? "»" : "«"}
           </button>
 
-          {/* Закрыть (мобилка) */}
           <button
             onClick={closeSidebar}
             className="ml-auto md:hidden text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
@@ -164,7 +127,6 @@ export default function Sidebar() {
           </button>
         </div>
 
-        {/* Меню */}
         <nav className="p-2 space-y-1">
           {items.map((item) => (
             <NavLink
