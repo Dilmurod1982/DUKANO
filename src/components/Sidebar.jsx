@@ -86,6 +86,32 @@ export default function Sidebar() {
       icon: "📝",
       show: canSeeAudit,
     },
+
+    {
+      to: "/stats",
+      label: t("stats"),
+      icon: "📈",
+      show: isSuper || isAdmin,
+    },
+
+    {
+      to: "/stats/sales",
+      label: t("statsSales"),
+      icon: "💰",
+      show: isSuper || isAdmin,
+    },
+    {
+      to: "/stats/products",
+      label: t("statsProducts"),
+      icon: "📦",
+      show: isSuper || isAdmin,
+    },
+    {
+      to: "/stats/problems",
+      label: t("statsProblems"),
+      icon: "🤖",
+      show: isSuper || isAdmin,
+    },
   ].filter((i) => i.show);
 
   return (

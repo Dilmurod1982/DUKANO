@@ -16,6 +16,10 @@ import Batches from "./pages/Batches";
 import BatchDetails from "./pages/BatchDetails";
 import Categories from "./pages/Categories";
 import Sales from "./pages/Sales";
+import Stats from "./pages/Stats";
+import StatsSales from "./pages/StatsSales";
+import StatsProducts from "./pages/StatsProducts";
+import StatsProblems from "./pages/StatsProblems";
 
 export default function App() {
   const initAuth = useAuthStore((s) => s.init);
@@ -42,6 +46,10 @@ export default function App() {
             <Route path="batches/:batchId" element={<BatchDetails />} />
             <Route path="categories" element={<Categories />} />
             <Route path="sales" element={<Sales />} />
+            <Route path="stats" element={<Stats />} />
+            <Route path="stats/sales" element={<StatsSales />} />
+            <Route path="stats/products" element={<StatsProducts />} />
+            <Route path="stats/problems" element={<StatsProblems />} />
             <Route element={<ProtectedRoute requireSuperAdmin />}>
               <Route path="admins" element={<AdminManagement />} />
             </Route>

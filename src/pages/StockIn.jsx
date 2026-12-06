@@ -115,7 +115,7 @@ export default function StockIn() {
           <p className="text-sm text-gray-500">{t("stockInHint")}</p>
         </div>
         <Link to="/batches" className="btn-primary inline-flex items-center">
-          + {t("newBatch")}
+          {t("newBatch")}
         </Link>
       </div>
 
